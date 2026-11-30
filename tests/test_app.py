@@ -2838,3 +2838,35 @@ def test_legacy_home_cache_needs_explicit_refresh_for_rooms_without_inventing_ch
 
     assert refreshed["rooms_loaded"] is True
     assert "changes" not in refreshed, "room enrichment alone must not report key/device changes"
+
+
+def test_service_login_reads_devices_without_keys_and_nothing_else(tmp_path, monkeypatch):
+    module = _reload_app(
+        monkeypatch, tmp_path, AUTH_USERNAME="admin", AUTH_PASSWORD="secret",
+        SERVICE_USERNAME="reader", SERVICE_PASSWORD="reader-secret",
+    )
+    body = {"devices": [{"id": "d1", "name": "Plug", "local_key": "K3Y-SECRET"}], "cached_at": 1.0}
+    monkeypatch.setattr(module.core, "load_session", lambda path: {"token_info": {}})
+    monkeypatch.setattr(module, "_cached_devices_response", lambda session, now: body)
+    client = module.app.test_client()
+
+    admin = client.get("/api/devices", auth=("admin", "secret"))
+    assert admin.status_code == 200
+    assert admin.json["devices"][0]["local_key"] == "K3Y-SECRET"
+
+    reader = client.get("/api/devices", auth=("reader", "reader-secret"))
+    assert reader.status_code == 200
+    assert reader.json["devices"][0]["name"] == "Plug"
+    assert "local_key" not in reader.json["devices"][0]
+    assert "K3Y-SECRET" not in reader.get_data(as_text=True)
+
+    assert client.get("/api/state", auth=("reader", "reader-secret")).status_code == 403
+    assert client.post("/api/login/start", auth=("reader", "reader-secret")).status_code == 403
+    assert client.post("/api/logout", auth=("reader", "reader-secret")).status_code == 403
+    assert client.get("/api/devices", auth=("reader", "wrong")).status_code == 401
+    assert client.get("/api/devices").status_code == 401
+
+
+def test_service_login_is_off_unless_the_admin_login_is_set(tmp_path, monkeypatch):
+    module = _reload_app(monkeypatch, tmp_path, SERVICE_USERNAME="reader", SERVICE_PASSWORD="reader-secret")
+    assert module.app.test_client().get("/api/state").status_code == 200

@@ -39,7 +39,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from flask import Flask, jsonify, render_template, request, send_file
+from flask import Flask, g, jsonify, render_template, request, send_file
 
 import device_cache
 import change_history
@@ -79,6 +79,12 @@ QR_SCHEME = _setting("QR_SCHEME", "smartlife")
 LAN_SUBNET = _setting("LAN_SUBNET")
 AUTH_USERNAME = _setting("AUTH_USERNAME")
 AUTH_PASSWORD = _setting("AUTH_PASSWORD")
+# A second login for programs. It can read the devices and the LAN results without their local
+# keys, and nothing else. It only applies when AUTH_USERNAME and AUTH_PASSWORD are set too.
+SERVICE_USERNAME = _setting("SERVICE_USERNAME")
+SERVICE_PASSWORD = _setting("SERVICE_PASSWORD")
+# The endpoints (by view name) a service login may call, all with GET.
+SERVICE_ENDPOINTS = frozenset({"devices", "lan_state"})
 CHECK_FOR_UPDATES = _setting("CHECK_FOR_UPDATES", "true").strip().lower() not in {"off", "0", "false", "no"}
 
 DEVICE_CACHE_TTL_SECONDS = 3 * 24 * 60 * 60
@@ -236,6 +242,13 @@ def _snapshot_body(cache, refresh, reason):
     return body
 
 
+def _device_json(body):
+    """A device or LAN response. A service login gets it without the local keys."""
+    if g.get("role") == "service":
+        body = _without_keys(body)
+    return jsonify(body)
+
+
 def _devices_response(body, session):
     """Tie device/LAN responses, including old cache snapshots, to an account."""
     try:
@@ -243,11 +256,11 @@ def _devices_response(body, session):
     except device_preferences.AccountIdentityError:
         # Old/incomplete sessions can still report their existing device error;
         # the preferences endpoint explicitly asks them to log in again.
-        return jsonify(body)
+        return _device_json(body)
     response = dict(body, account_id=digest)
     if CHANGE_HISTORY and _history.error:
         response["history_error"] = _history.error
-    return jsonify(response)
+    return _device_json(response)
 
 
 def _history_unexpected(error):
@@ -381,8 +394,16 @@ def _from_ingress_proxy():
     return request.remote_addr == "172.30.32.2" and bool(request.headers.get("X-Ingress-Path"))
 
 
+def _basic_auth_matches(auth, username, password):
+    return bool(auth) and auth.type == "basic" and (
+        hmac.compare_digest((auth.username or "").encode(), username.encode())
+        & hmac.compare_digest((auth.password or "").encode(), password.encode())
+    )
+
+
 @app.before_request
 def _require_auth():
+    g.role = "admin"
     if not (AUTH_USERNAME and AUTH_PASSWORD):
         return
 
@@ -390,13 +411,24 @@ def _require_auth():
         return
 
     auth = request.authorization
-    ok = bool(auth) and auth.type == "basic" and (
-        hmac.compare_digest((auth.username or "").encode(), AUTH_USERNAME.encode())
-        & hmac.compare_digest((auth.password or "").encode(), AUTH_PASSWORD.encode())
-    )
-    if not ok:
-        return ("Authentication required.", 401,
-                {"WWW-Authenticate": 'Basic realm="Tuya Local Key"'})
+    if _basic_auth_matches(auth, AUTH_USERNAME, AUTH_PASSWORD):
+        return
+    if SERVICE_USERNAME and SERVICE_PASSWORD and _basic_auth_matches(auth, SERVICE_USERNAME, SERVICE_PASSWORD):
+        if request.method == "GET" and request.endpoint in SERVICE_ENDPOINTS:
+            g.role = "service"
+            return
+        return jsonify({"error": "forbidden"}), 403
+    return ("Authentication required.", 401,
+            {"WWW-Authenticate": 'Basic realm="Tuya Local Key"'})
+
+
+def _without_keys(value):
+    """The same JSON with every ``local_key`` removed, at any depth."""
+    if isinstance(value, dict):
+        return {k: _without_keys(v) for k, v in value.items() if k != "local_key"}
+    if isinstance(value, list):
+        return [_without_keys(v) for v in value]
+    return value
 
 
 @app.before_request

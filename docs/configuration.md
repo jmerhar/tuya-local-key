@@ -7,6 +7,8 @@
 | `PORT` | `8000` | Port of the web UI in the Docker image and the Flask development server. |
 | `AUTH_USERNAME` | _(unset)_ | Username for optional HTTP Basic Auth. Login is required only when **both** `AUTH_USERNAME` and `AUTH_PASSWORD` are set. Ignored under Home Assistant ingress. |
 | `AUTH_PASSWORD` | _(unset)_ | Password for optional HTTP Basic Auth. Ignored under Home Assistant ingress. |
+| `SERVICE_USERNAME` | _(unset)_ | Username of a second login for programs. Needs `AUTH_USERNAME` and `AUTH_PASSWORD` too. It can read `GET /api/devices` and `GET /api/lan` without the devices' local keys, and nothing else; every other request gets 403. |
+| `SERVICE_PASSWORD` | _(unset)_ | Password for the service login. Set both `SERVICE_USERNAME` and `SERVICE_PASSWORD`, or neither. |
 | `DEVICE_CACHE` | `on` | Set to `off` to keep the device list, scan results, and change history in memory only, and delete their saved copies. See [Device List Cache](caching-and-changes.md#device-list-cache). |
 | `CHANGE_HISTORY` | `on` | Record [change history](caching-and-changes.md#change-history). Set to `off` to hide it and delete saved history and its key. An unrecognized value pauses recording. |
 | `HISTORY_RETENTION_DAYS` | `90` | Days to keep history, from 1 to 3,650. History is also limited to 10,000 entries and 16 MiB. Other values, `0` included, pause recording and keep saved history until fixed. |
