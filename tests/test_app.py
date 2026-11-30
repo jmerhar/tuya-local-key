@@ -2875,3 +2875,32 @@ def test_service_login_reads_devices_without_keys_and_nothing_else(tmp_path, mon
 def test_service_login_is_off_unless_the_admin_login_is_set(tmp_path, monkeypatch):
     module = _reload_app(monkeypatch, tmp_path, SERVICE_USERNAME="reader", SERVICE_PASSWORD="reader-secret")
     assert module.app.test_client().get("/api/state").status_code == 200
+
+
+def test_session_is_encrypted_at_rest_when_a_key_is_set(tmp_path, monkeypatch):
+    from cryptography.fernet import Fernet
+
+    import tuya_devices
+
+    key = Fernet.generate_key().decode()
+    monkeypatch.setenv("SESSION_KEY", key)
+    path = str(tmp_path / "session.json")
+    tuya_devices.save_session(path, {"token_info": {"refresh_token": "RT-SECRET"}})
+    assert b"RT-SECRET" not in open(path, "rb").read()
+    assert tuya_devices.load_session(path) == {"token_info": {"refresh_token": "RT-SECRET"}}
+    monkeypatch.setenv("SESSION_KEY", Fernet.generate_key().decode())
+    assert tuya_devices.load_session(path) is None
+
+
+def test_plain_session_from_before_the_key_is_read_then_encrypted(tmp_path, monkeypatch):
+    from cryptography.fernet import Fernet
+
+    import tuya_devices
+
+    path = str(tmp_path / "session.json")
+    monkeypatch.delenv("SESSION_KEY", raising=False)
+    tuya_devices.save_session(path, {"token_info": {"refresh_token": "OLD"}})
+    monkeypatch.setenv("SESSION_KEY", Fernet.generate_key().decode())
+    assert tuya_devices.load_session(path) == {"token_info": {"refresh_token": "OLD"}}
+    tuya_devices.save_session(path, {"token_info": {"refresh_token": "OLD"}})
+    assert b"OLD" not in open(path, "rb").read()

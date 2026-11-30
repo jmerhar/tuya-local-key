@@ -56,13 +56,35 @@ class LoginError(Exception):
 # --------------------------------------------------------------------------- #
 # Session persistence
 # --------------------------------------------------------------------------- #
+def _session_cipher():
+    """The Fernet cipher for the session file, from SESSION_KEY; None when no key is set."""
+    key = os.environ.get("SESSION_KEY", "").strip()
+    if not key:
+        return None
+    from cryptography.fernet import Fernet  # noqa: PLC0415 - only when encryption is on
+
+    return Fernet(key.encode("ascii"))
+
+
 def load_session(path):
+    """The saved session, or None. A file written before SESSION_KEY was set is still read; it is
+    encrypted the next time the session is saved."""
     if not os.path.isfile(path):
         return None
     try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, json.JSONDecodeError):
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return None
+    cipher = _session_cipher()
+    if cipher is not None:
+        try:
+            raw = cipher.decrypt(raw)
+        except Exception:  # noqa: BLE001 - a wrong key or a plain file; the plain case is below
+            pass
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
         return None
 
 
@@ -100,6 +122,9 @@ _session_write_lock = threading.Lock()
 
 def save_session(path, session):
     payload = json.dumps(session, indent=2).encode("utf-8")
+    cipher = _session_cipher()
+    if cipher is not None:
+        payload = cipher.encrypt(payload)
     with _session_write_lock:
         atomic_write(path, payload, prefix=".session-")
 
