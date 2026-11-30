@@ -2845,7 +2845,9 @@ def test_service_login_reads_devices_without_keys_and_nothing_else(tmp_path, mon
         monkeypatch, tmp_path, AUTH_USERNAME="admin", AUTH_PASSWORD="secret",
         SERVICE_USERNAME="reader", SERVICE_PASSWORD="reader-secret",
     )
-    body = {"devices": [{"id": "d1", "name": "Plug", "local_key": "K3Y-SECRET"}], "cached_at": 1.0}
+    body = {"devices": [{"id": "d1", "name": "Plug", "local_key": "K3Y-SECRET", "lat": 52.3, "lon": 4.9,
+                         "uid": "u-1", "owner_id": "61649787", "ip": "10.0.0.5", "home_names": ["Magoito"]}],
+            "account_id": "acct", "cached_at": 1.0}
     monkeypatch.setattr(module.core, "load_session", lambda path: {"token_info": {}})
     monkeypatch.setattr(module, "_cached_devices_response", lambda session, now: body)
     client = module.app.test_client()
@@ -2857,8 +2859,11 @@ def test_service_login_reads_devices_without_keys_and_nothing_else(tmp_path, mon
     reader = client.get("/api/devices", auth=("reader", "reader-secret"))
     assert reader.status_code == 200
     assert reader.json["devices"][0]["name"] == "Plug"
-    assert "local_key" not in reader.json["devices"][0]
+    assert reader.json["devices"][0]["ip"] == "10.0.0.5"
+    assert reader.json["devices"][0]["home_names"] == ["Magoito"]
     assert "K3Y-SECRET" not in reader.get_data(as_text=True)
+    for hidden in ("local_key", "lat", "lon", "uid", "owner_id", "account_id"):
+        assert hidden not in reader.json["devices"][0] and hidden not in reader.json, hidden
 
     assert client.get("/api/state", auth=("reader", "reader-secret")).status_code == 403
     assert client.post("/api/login/start", auth=("reader", "reader-secret")).status_code == 403

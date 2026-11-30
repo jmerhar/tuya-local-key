@@ -243,9 +243,9 @@ def _snapshot_body(cache, refresh, reason):
 
 
 def _device_json(body):
-    """A device or LAN response. A service login gets it without the local keys."""
+    """A device or LAN response. A service login gets it without the keys and account details."""
     if g.get("role") == "service":
-        body = _without_keys(body)
+        body = _service_view(body)
     return jsonify(body)
 
 
@@ -422,12 +422,17 @@ def _require_auth():
             {"WWW-Authenticate": 'Basic realm="Tuya Local Key"'})
 
 
-def _without_keys(value):
-    """The same JSON with every ``local_key`` removed, at any depth."""
+#: Fields a service login never gets: the local keys, and the account's own details (where the home
+#: is, the account and owner IDs).
+SERVICE_HIDDEN_FIELDS = frozenset({"local_key", "lat", "lon", "uid", "owner_id", "account_id"})
+
+
+def _service_view(value):
+    """The same JSON with the fields a service login must not see removed, at any depth."""
     if isinstance(value, dict):
-        return {k: _without_keys(v) for k, v in value.items() if k != "local_key"}
+        return {k: _service_view(v) for k, v in value.items() if k not in SERVICE_HIDDEN_FIELDS}
     if isinstance(value, list):
-        return [_without_keys(v) for v in value]
+        return [_service_view(v) for v in value]
     return value
 
 
