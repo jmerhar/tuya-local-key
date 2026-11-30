@@ -1510,6 +1510,35 @@ def lan_scan_cancel():
         return _devices_response({"ok": True}, session)
 
 
+#: How often the device list is refreshed from the account, in minutes; 0 turns it off.
+REFRESH_MINUTES = float(_setting("REFRESH_MINUTES", "15") or 0)
+
+
+def _refresh_forever():
+    """Refresh the device list on the same path a refresh request takes, so the cache, the change
+    history and the account checks all apply. A failed refresh keeps the cache and is logged."""
+    while True:
+        time.sleep(REFRESH_MINUTES * 60)
+        try:
+            with app.test_request_context("/api/devices?refresh=1"):
+                g.role = "admin"
+                response = devices()
+            status = response[1] if isinstance(response, tuple) else 200
+            if status >= 400:
+                app.logger.info("Scheduled refresh skipped: status %s", status)
+        except Exception as error:  # noqa: BLE001 - the loop must survive any failure
+            app.logger.warning("Scheduled refresh failed: %s", type(error).__name__)
+
+
+def start_background_refresh():
+    """Start the scheduled refresh, unless REFRESH_MINUTES is 0."""
+    if REFRESH_MINUTES > 0:
+        threading.Thread(target=_refresh_forever, name="device-refresh", daemon=True).start()
+
+
+start_background_refresh()
+
+
 def run_dev_server():
     """Flask's development server, for working on the app from source.
     """

@@ -311,6 +311,7 @@ def _reload_app(monkeypatch, tmp_path, **env):
     monkeypatch.delenv("AUTH_USERNAME", raising=False)
     monkeypatch.delenv("AUTH_PASSWORD", raising=False)
     monkeypatch.delenv("CHECK_FOR_UPDATES", raising=False)
+    monkeypatch.setenv("REFRESH_MINUTES", "0")
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     import app
@@ -2904,3 +2905,22 @@ def test_plain_session_from_before_the_key_is_read_then_encrypted(tmp_path, monk
     assert tuya_devices.load_session(path) == {"token_info": {"refresh_token": "OLD"}}
     tuya_devices.save_session(path, {"token_info": {"refresh_token": "OLD"}})
     assert b"OLD" not in open(path, "rb").read()
+
+
+def test_scheduled_refresh_calls_the_refresh_path_and_survives_failures(tmp_path, monkeypatch):
+    module = _reload_app(monkeypatch, tmp_path)
+    calls = []
+
+    def fake_devices():
+        calls.append(module.request.args.get("refresh"))
+        if len(calls) == 1:
+            raise RuntimeError("cloud down")
+        return {"ok": True}, 200
+
+    monkeypatch.setattr(module, "devices", fake_devices)
+    monkeypatch.setattr(module.time, "sleep", lambda seconds: None if len(calls) < 2 else (_ for _ in ()).throw(SystemExit))
+    try:
+        module._refresh_forever()
+    except SystemExit:
+        pass
+    assert calls == ["1", "1"]
