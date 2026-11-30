@@ -9,6 +9,8 @@
 | `AUTH_PASSWORD` | _(unset)_ | Password for optional HTTP Basic Auth. Ignored under Home Assistant ingress. |
 | `SERVICE_USERNAME` | _(unset)_ | Username of a second login for programs. Needs `AUTH_USERNAME` and `AUTH_PASSWORD` too. It can read `GET /api/devices` and `GET /api/lan` without the devices' local keys, and nothing else; every other request gets 403. |
 | `SERVICE_PASSWORD` | _(unset)_ | Password for the service login. Set both `SERVICE_USERNAME` and `SERVICE_PASSWORD`, or neither. |
+| `KEYS_USERNAME` | _(unset)_ | Username of a login for programs that need the devices' local keys. Needs `AUTH_USERNAME` and `AUTH_PASSWORD` too. It can read `GET /api/devices` with the local keys, and nothing else; the account's location and IDs are left out. Every other request gets 403. |
+| `KEYS_PASSWORD` | _(unset)_ | Password for the keys login. Set both `KEYS_USERNAME` and `KEYS_PASSWORD`, or neither. |
 | `SESSION_KEY` | _(unset)_ | A Fernet key (base64) that encrypts the saved Smart Life session. Without it the session is stored as plain JSON. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep the key outside the data folder. |
 | `REFRESH_MINUTES` | `15` | How often the device list is refreshed from the account in the background. `0` turns the background refresh off; the list is then refreshed only when a request asks for it. |
 | `DEVICE_CACHE` | `on` | Set to `off` to keep the device list, scan results, and change history in memory only, and delete their saved copies. See [Device List Cache](caching-and-changes.md#device-list-cache). |

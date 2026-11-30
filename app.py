@@ -85,6 +85,11 @@ SERVICE_USERNAME = _setting("SERVICE_USERNAME")
 SERVICE_PASSWORD = _setting("SERVICE_PASSWORD")
 # The endpoints (by view name) a service login may call, all with GET.
 SERVICE_ENDPOINTS = frozenset({"devices", "lan_state"})
+# A login for a program that needs the local keys to talk to devices. It reads the device list
+# with the keys, and nothing else. It only applies when AUTH_USERNAME and AUTH_PASSWORD are set too.
+KEYS_USERNAME = _setting("KEYS_USERNAME")
+KEYS_PASSWORD = _setting("KEYS_PASSWORD")
+KEYS_ENDPOINTS = frozenset({"devices"})
 CHECK_FOR_UPDATES = _setting("CHECK_FOR_UPDATES", "true").strip().lower() not in {"off", "0", "false", "no"}
 
 DEVICE_CACHE_TTL_SECONDS = 3 * 24 * 60 * 60
@@ -243,9 +248,11 @@ def _snapshot_body(cache, refresh, reason):
 
 
 def _device_json(body):
-    """A device or LAN response. A service login gets it without the keys and account details."""
+    """A device or LAN response, trimmed to what the caller's login may see."""
     if g.get("role") == "service":
-        body = _service_view(body)
+        body = _without_fields(body, SERVICE_HIDDEN_FIELDS)
+    elif g.get("role") == "keys":
+        body = _without_fields(body, KEYS_HIDDEN_FIELDS)
     return jsonify(body)
 
 
@@ -418,21 +425,30 @@ def _require_auth():
             g.role = "service"
             return
         return jsonify({"error": "forbidden"}), 403
+    if KEYS_USERNAME and KEYS_PASSWORD and _basic_auth_matches(auth, KEYS_USERNAME, KEYS_PASSWORD):
+        if request.method == "GET" and request.endpoint in KEYS_ENDPOINTS:
+            g.role = "keys"
+            return
+        return jsonify({"error": "forbidden"}), 403
     return ("Authentication required.", 401,
             {"WWW-Authenticate": 'Basic realm="Tuya Local Key"'})
 
 
-#: Fields a service login never gets: the local keys, and the account's own details (where the home
-#: is, the account and owner IDs).
-SERVICE_HIDDEN_FIELDS = frozenset({"local_key", "lat", "lon", "uid", "owner_id", "account_id"})
+#: Account details that no login other than the admin one gets: where the home is, and the account
+#: and owner IDs.
+ACCOUNT_FIELDS = frozenset({"lat", "lon", "uid", "owner_id", "account_id"})
+#: Fields a service login never gets: the local keys, and the account details.
+SERVICE_HIDDEN_FIELDS = ACCOUNT_FIELDS | {"local_key"}
+#: Fields a keys login never gets: the account details. It needs the keys.
+KEYS_HIDDEN_FIELDS = ACCOUNT_FIELDS
 
 
-def _service_view(value):
-    """The same JSON with the fields a service login must not see removed, at any depth."""
+def _without_fields(value, hidden):
+    """The same JSON with the given fields removed, at any depth."""
     if isinstance(value, dict):
-        return {k: _service_view(v) for k, v in value.items() if k not in SERVICE_HIDDEN_FIELDS}
+        return {k: _without_fields(v, hidden) for k, v in value.items() if k not in hidden}
     if isinstance(value, list):
-        return [_service_view(v) for v in value]
+        return [_without_fields(v, hidden) for v in value]
     return value
 
 

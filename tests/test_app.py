@@ -2873,6 +2873,36 @@ def test_service_login_reads_devices_without_keys_and_nothing_else(tmp_path, mon
     assert client.get("/api/devices").status_code == 401
 
 
+def test_keys_login_reads_devices_with_their_keys_and_no_account_details(tmp_path, monkeypatch):
+    module = _reload_app(
+        monkeypatch, tmp_path, AUTH_USERNAME="admin", AUTH_PASSWORD="secret",
+        SERVICE_USERNAME="reader", SERVICE_PASSWORD="reader-secret",
+        KEYS_USERNAME="keeper", KEYS_PASSWORD="keeper-secret",
+    )
+    body = {"devices": [{"id": "d1", "name": "Plug", "local_key": "K3Y-SECRET", "lat": 52.3, "lon": 4.9,
+                         "uid": "u-1", "owner_id": "61649787", "ip": "10.0.0.5", "home_names": ["Magoito"]}],
+            "account_id": "acct", "cached_at": 1.0}
+    monkeypatch.setattr(module.core, "load_session", lambda path: {"token_info": {}})
+    monkeypatch.setattr(module, "_cached_devices_response", lambda session, now: body)
+    client = module.app.test_client()
+    keeper_login = ("keeper", "keeper-secret")
+
+    keeper = client.get("/api/devices", auth=keeper_login)
+    assert keeper.status_code == 200
+    device = keeper.json["devices"][0]
+    assert device["local_key"] == "K3Y-SECRET"
+    assert device["ip"] == "10.0.0.5" and device["home_names"] == ["Magoito"]
+    for hidden in ("lat", "lon", "uid", "owner_id", "account_id"):
+        assert hidden not in device and hidden not in keeper.json, hidden
+
+    assert client.get("/api/state", auth=keeper_login).status_code == 403
+    assert client.get("/api/lan", auth=keeper_login).status_code == 403
+    assert client.post("/api/logout", auth=keeper_login).status_code == 403
+    assert client.get("/api/devices", auth=("keeper", "wrong")).status_code == 401
+    # The keys login and the service login are separate: each one's credentials open only its own role.
+    assert client.get("/api/devices", auth=("reader", "reader-secret")).json["devices"][0].get("local_key") is None
+
+
 def test_service_login_is_off_unless_the_admin_login_is_set(tmp_path, monkeypatch):
     module = _reload_app(monkeypatch, tmp_path, SERVICE_USERNAME="reader", SERVICE_PASSWORD="reader-secret")
     assert module.app.test_client().get("/api/state").status_code == 200
