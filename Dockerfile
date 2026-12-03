@@ -34,5 +34,9 @@ RUN mkdir -p /data
 EXPOSE 8000
 VOLUME ["/data"]
 
+# waitress-serve shuts down on SIGINT and installs no SIGTERM handler. As PID 1 in a container an
+# unhandled SIGTERM is ignored, so `docker stop` would wait for its timeout and then kill it.
+STOPSIGNAL SIGINT
+
 # Production WSGI server (waitress) — threaded, handles the login polling fine.
 CMD ["sh", "-c", "exec waitress-serve --listen=0.0.0.0:${PORT:-8000} --threads=8 app:app"]
